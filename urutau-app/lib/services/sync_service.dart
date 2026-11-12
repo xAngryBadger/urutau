@@ -1081,16 +1081,38 @@ class SyncService extends ChangeNotifier {
   }
 
   /// Detecta se o servidor usa schema normalizado (parcelas.ut → uts → propriedades).
-  bool _isNormalizedSchema(RecordModel rec) {
+  ///
+  /// >>> P0 (2026-11-11) — a detecção é POR REGISTO, não por amostragem.
+  ///
+  /// A implementação anterior decidia o modo do pull inteiro a partir de UMA
+  /// única parcela (`perPage: 1`). Se essa parcela não tivesse a relation `ut`
+  /// preenchida — e `f7sbq260x3vloj1` tem `ut=` vazio no servidor —, TODAS as
+  /// parcelas eram importadas em modo "flat", perdendo a propriedade.
+  /// Log medido: a sonda pedia `&expand=ut,ut.propriedade` mas o download real
+  /// pedia `perPage=200` SEM `expand`.
+  ///
+  /// Dono: o registo individual sabe se tem a relation; a amostra não.
+  static bool _isNormalizedSchema(RecordModel rec) {
     try {
       final exp = rec.expand;
       if (exp == null) return false;
-      final ut = exp['ut'];
-      final utProp = exp['ut.propriedade'];
-      return ut != null && utProp != null;
+      // `ut` presente = schema normalizado. A expand de `ut.propriedade` pode
+      // faltar (propriedade vazia no servidor) sem deixar de ser normalizado.
+      return exp['ut'] != null;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Decide se o servidor usa schema normalizado a partir de uma LISTA de
+  /// registos: basta UM deles ter a relation `ut` preenchida.
+  @visibleForTesting
+  static bool detectarSchemaNormalizadoParaTest(List<RecordModel> recs) {
+    for (final r in recs) {
+      final exp = r.expand;
+      if (exp != null && exp['ut'] != null) return true;
+    }
+    return false;
   }
 
   /// Nome legível de um registro expandido (propriedade/UT).
@@ -1100,8 +1122,23 @@ class SyncService extends ChangeNotifier {
   /// `nome` como rótulo. O painel urutau-admin exibe `codigo`
   /// (src/pages/Parcels.jsx:482,504). Por isso `codigo` vem primeiro;
   /// `name`/`nome` ficam só como fallback para schemas antigos.
+  ///
+  /// >>> P0 (2026-11-11) — aceita LISTAS.
+  ///
+  /// `RecordModel.expand` é `Map<String, List<RecordModel>>` (ver
+  /// pocketbase-0.23.3/lib/src/dtos/record_model.dart:42). A implementação
+  /// anterior passava a LISTA a esta função, que só sabia ler `RecordModel` ou
+  /// `Map` — devolvia string VAZIA sempre. Consequência: a propriedade nunca
+  /// era lida do servidor, mesmo com `expand` activo, e o push caía em
+  /// 'Sem propriedade' + criava uma UT duplicada.
   static String _expandName(dynamic o) {
     if (o == null) return '';
+    // `expand` guarda LISTAS de RecordModel — uma relation expandida é
+    // sempre uma lista (mesmo quando há um único elemento).
+    if (o is List) {
+      if (o.isEmpty) return '';
+      return _expandName(o.first);
+    }
     if (o is RecordModel) {
       final codigo = o.getStringValue('codigo');
       if (codigo.isNotEmpty) return codigo;
@@ -1119,11 +1156,14 @@ class SyncService extends ChangeNotifier {
   }
 
   /// Extrai propriedade e UT de um registro: schema normalizado (expand) ou flat (campos texto).
-  void _parseParcelaHierarchy(
+  static void _parseParcelaHierarchy(
       RecordModel rec, List<String> outProp, List<String> outUt) {
     if (_isNormalizedSchema(rec) && rec.expand != null) {
       final propRec = rec.expand!['ut.propriedade'];
       final utRec = rec.expand!['ut'];
+      // A expand de `ut.propriedade` pode faltar (propriedade vazia no
+      // servidor). A UT continua a ser a identidade da hierarquia — perdê-la
+      // fazia o push recriar a UT errada.
       outProp.add(_expandName(propRec));
       outUt.add(_expandName(utRec));
       return;
@@ -1141,6 +1181,13 @@ class SyncService extends ChangeNotifier {
     }
     outProp.add(prop);
     outUt.add(ut);
+  }
+
+  /// Expoe [_parseParcelaHierarchy] para o teste de regressão.
+  @visibleForTesting
+  static void parseParcelaHierarchyParaTest(
+      RecordModel rec, List<String> outProp, List<String> outUt) {
+    _parseParcelaHierarchy(rec, outProp, outUt);
   }
 
   /// Baixa parcelas do servidor PocketBase para o banco local.
@@ -1173,6 +1220,22 @@ class SyncService extends ChangeNotifier {
       }
 
       // 1. Detectar schema (normalizado vs flat)
+      //
+      // >>> P0 (2026-11-11) — o `expand` é pedido SEMPRE.
+      //
+      // A implementação anterior decidia `useExpand` a partir de UMA única
+      // parcela (`perPage: 1`) e usava isso para TODO o download. Se essa
+      // parcela não tivesse a relation `ut` preenchida — e `f7sbq260x3vloj1`
+      // tem `ut=` vazio no servidor —, o download real ia SEM `expand` e TODAS
+      // as parcelas perdiam a propriedade.
+      //
+      // Log medido: a sonda pedia `&expand=ut,ut.propriedade` mas o download
+      // real pedia `perPage=200` SEM expand.
+      //
+      // Agora: pede-se `expand` sempre; a decisão normalizado/flat é feita
+      // POR REGISTO dentro de `_parseParcelaHierarchy`. O único motivo para
+      // desligar o `expand` é o servidor rejeitar o parâmetro (schema flat
+      // legado), o que é detectado pela falha da sondagem.
       bool useExpand = true;
       try {
         final first = await _withRetry(
@@ -1184,7 +1247,6 @@ class SyncService extends ChangeNotifier {
               ),
         );
         if (first.items.isEmpty) return 0;
-        if (!_isNormalizedSchema(first.items.first)) useExpand = false;
       } catch (e) {
         // Uma falha de autenticação NÃO é "schema plano": mascarar aqui
         // esconderia a causa e devolveria uma lista incompleta sem aviso.
@@ -1195,6 +1257,7 @@ class SyncService extends ChangeNotifier {
           notifyListeners();
           return 0;
         }
+        // O servidor rejeitou `expand` (schema flat legado) — segue sem ele.
         useExpand = false;
       }
 
@@ -1264,6 +1327,15 @@ class SyncService extends ChangeNotifier {
                 propriedade: Value(propriedade),
                 propUt: Value(propUt),
                 userId: Value(serverUser),
+                // >>> P0 (2026-11-11) — auto-cura do `id_parcela`.
+                //
+                // `id_parcela` é identidade de negócio no servidor (UNIQUE
+                // prop_ut+id_parcela). Um pull anterior podia ter deixado o
+                // valor local divergente do servidor (renumeração local).
+                // O servidor é o dono: a parcela está sincronizada, logo o
+                // valor do servidor tem de ser reposto localmente — senão o
+                // próximo push voltava a escrever o número errado.
+                idParcela: Value(idParcela),
                 areaHa: Value(areaHa != 0 ? areaHa : null),
                 observacoes: Value(cleanObs.isNotEmpty ? cleanObs : null),
                 latitude: Value(lat is num ? lat.toDouble() : null),
@@ -1421,31 +1493,131 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  /// Renumera parcelas dentro de cada UT para 1, 2, 3...
-  /// Corrige numeração não-sequencial vinda do servidor.
+  /// Deriva a chave de APRESENTAÇÃO (`$ut-P$n`) das parcelas de uma UT.
   ///
-  /// Q3 item 7: a renumeração também (re)deriva parcela_id_text — se a chave
-  /// fosse calculada só no insert, a renumeração a invalidaria. Aqui ela é
-  /// mantida consistente com o idParcela final.
+  /// >>> P0 (2026-11-11) — NÃO renumera `id_parcela` de parcelas servidas.
+  ///
+  /// `parcelas.id_parcela` é IDENTIDADE DE NEGÓCIO no servidor:
+  ///   - migration `1779500000` cria UNIQUE(`prop_ut`, `id_parcela`);
+  ///   - a reconciliação do push filtra por (prop_ut, id_parcela).
+  /// É o número de campo que o técnico de campo escreve no terreno.
+  ///
+  /// A implementação anterior reescrevia `idParcela` para `i+1` em TODAS as
+  /// parcelas da UT, incluindo as servidas pelo servidor (uuid `pb-*`).
+  ///
+  /// Mecanismo exato do bug (reproduzido em teste, 2026-11-11):
+  ///   - a BD local tem 24 parcelas SEED em UT01, todas com `id_parcela=1`
+  ///     (a numeração dos seeds é por PROPRIEDADE, não por UT);
+  ///   - o pull insere as parcelas servidas (25 e 7777) nessa mesma UT;
+  ///   - a renumeração por índice `i+1` atribuiu 25 e 26 às servidas
+  ///     => 7777 passou a 26;
+  ///   - o push enviou `'id_parcela': 26` e o servidor executou
+  ///     `UPDATE parcelas SET ... id_parcela=26 ...`.
+  ///
+  /// Dono canónico: o SERVIDOR. O app só deriva `parcela_id_text`.
   Future<void> _renumerarParcelasLocal() async {
     final talhoes = await _db.getAllTalhoes();
     for (final ut in talhoes) {
       final parcelas = await _db.getParcelasByHierarchy(propUt: ut);
       for (int i = 0; i < parcelas.length; i++) {
-        final expected = i + 1;
-        final expectedText = '$ut-P$expected';
-        if (parcelas[i].idParcela != expected ||
-            parcelas[i].parcelaIdText != expectedText) {
-          await _db.updateParcela(
-            ParcelasCompanion(
-              idParcela: Value(expected),
-              parcelaIdText: Value(expectedText),
-            ),
-            parcelas[i].uuid,
-          );
+        final p = parcelas[i];
+        final expectedText = '$ut-P${i + 1}';
+
+        // (1) Parcela SERVIDA pelo servidor: `id_parcela` é identidade do
+        //     servidor. Só a chave de apresentação é derivada.
+        if (p.uuid.startsWith('pb-')) {
+          if (p.parcelaIdText != expectedText) {
+            await _db.updateParcela(
+              ParcelasCompanion(parcelaIdText: Value(expectedText)),
+              p.uuid,
+            );
+          }
+          continue;
         }
+
+        // (2) Parcela LOCAL: a numeração local é por (propriedade, UT).
+        //     Só renumera se o número destino estiver livre — nunca por cima
+        //     de um `id_parcela` que já existe no servidor (a UNIQUE do
+        //     servidor rejeitaria, e o push empurraria uma colisão).
+        //
+        // NOTA: `${x.propUt}` com CHAVES é obrigatório. Em Dart, `'$x.propUt'`
+        // interpola `$x` (o objecto inteiro) e deixa `.propUt` como texto
+        // literal — o filtro nunca casaria e a renumeração local ficaria
+        // morta. Falsificado em 2026-11-11.
+        final localKey = '${p.propriedade}|${p.propUt}';
+        final mesmaChave = parcelas
+            .where((x) => '${x.propriedade}|${x.propUt}' == localKey)
+            .toList()
+          ..sort((a, b) => a.idParcela.compareTo(b.idParcela));
+
+        final indiceNaChave = mesmaChave.indexWhere((x) => x.uuid == p.uuid);
+        if (indiceNaChave < 0) continue;
+        final esperado = indiceNaChave + 1;
+
+        if (p.idParcela == esperado && p.parcelaIdText == expectedText) continue;
+
+        // O número esperado está ocupado por uma parcela servida? Então não
+        // renumera — a identidade do servidor tem precedência.
+        final ocupadoPorServida = parcelas.any((x) =>
+            x.uuid != p.uuid &&
+            x.propUt == ut &&
+            x.idParcela == esperado &&
+            x.uuid.startsWith('pb-'));
+        if (ocupadoPorServida) {
+          if (p.parcelaIdText != expectedText) {
+            await _db.updateParcela(
+              ParcelasCompanion(parcelaIdText: Value(expectedText)),
+              p.uuid,
+            );
+          }
+          continue;
+        }
+
+        await _db.updateParcela(
+          ParcelasCompanion(
+            idParcela: Value(esperado),
+            parcelaIdText: Value(expectedText),
+          ),
+          p.uuid,
+        );
       }
     }
+  }
+
+  /// Expoe [_renumerarParcelasLocal] para o teste de regressão.
+  @visibleForTesting
+  static Future<void> renumerarParcelasLocalParaTest(AppDatabase db) async {
+    final svc = SyncService(db);
+    await svc._renumerarParcelasLocal();
+  }
+
+  /// Repõe o `id_parcela` de uma parcela sincronizada a partir do servidor.
+  ///
+  /// Auto-cura: um pull anterior pode ter deixado o `id_parcela` local
+  /// divergente do servidor (estado corrompido). O servidor é o dono — o
+  /// valor local tem de voltar a ser o do servidor.
+  @visibleForTesting
+  static Future<void> aplicarIdParcelaDoServidorParaTest(
+    AppDatabase db, {
+    required String uuid,
+    required int idParcelaServidor,
+  }) async {
+    final svc = SyncService(db);
+    await svc._aplicarIdParcelaDoServidor(uuid, idParcelaServidor);
+  }
+
+  Future<void> _aplicarIdParcelaDoServidor(
+      String uuid, int idParcelaServidor) async {
+    final existente = await _db.getParcelaByUuid(uuid);
+    if (existente == null) return;
+    // Só repõe em parcelas sincronizadas: uma alteração local por sincronizar
+    // tem de prevalecer sobre o servidor (last-writer-wins local).
+    if (!existente.synced) return;
+    if (existente.idParcela == idParcelaServidor) return;
+    await _db.updateParcela(
+      ParcelasCompanion(idParcela: Value(idParcelaServidor)),
+      uuid,
+    );
   }
 
   /// Puxa plantas do servidor para parcelas recém-restauradas.
@@ -2084,6 +2256,32 @@ class SyncService extends ChangeNotifier {
     }
   }
 
+  /// Lê a relation `ut` de uma parcela que JÁ existe no servidor.
+  ///
+  /// >>> P0 (2026-11-11) — o servidor é o dono da hierarquia.
+  ///
+  /// Sem isto, um push de uma parcela com `propriedade` local vazia resolvia
+  /// 'Sem propriedade' + criava uma UT duplicada e re-pointava a parcela para
+  /// ela — medido ao vivo em 2026-11-11 (UT bkanb5h81yg10dc criada, parcela
+  /// 8gledj4lszo1wij re-pointada).
+  ///
+  /// Devolve null se o registo não existir, não tiver `ut`, ou o pedido falhar
+  /// — nesse caso o chamador cai no caminho de resolução/criação normal.
+  Future<String?> _utIdDoServidor(String serverRecordId) async {
+    if (_pb == null) return null;
+    try {
+      final rec = await _withRetry(
+        () => _pb!.collection('parcelas').getOne(serverRecordId),
+      );
+      final ut = rec.getStringValue('ut');
+      return ut.isEmpty ? null : ut;
+    } catch (e) {
+      debugPrint('Aviso: não foi possível ler a UT do servidor para '
+          '$serverRecordId: $e');
+      return null;
+    }
+  }
+
   /// Sincroniza uma parcela individual.
   /// Preferência: schema normalizado (ut → uts → propriedades); fallback: flat (propriedade/prop_ut texto).
   Future<void> _syncParcela(Parcela parcela) async {
@@ -2095,9 +2293,32 @@ class SyncService extends ChangeNotifier {
         : parcela.propriedade.trim();
 
     Map<String, dynamic> parcelaBody;
-    final propId = await _getOrCreatePropriedadeId(propName);
-    final utId =
-        (propId != null) ? await _getOrCreateUtId(propId, propUtValido) : null;
+
+    // >>> P0 (2026-11-11) — D3: o push NÃO pode recriar a hierarquia.
+    //
+    // A parcela já servida pelo servidor (`pb-*`) tem a relation `ut` correcta
+    // lá. Se a propriedade local ficou vazia (pull em modo flat, ou propriedade
+    // vazia no servidor), o código usava 'Sem propriedade' + criava uma UT
+    // DUPLICADA e re-pointava a parcela para ela.
+    //
+    // Medido ao vivo: `POST /api/collections/uts/records` criou a UT
+    // bkanb5h81yg10dc (UT01 sob "Sem propriedade") e o PATCH passou a apontar
+    // a parcela 8gledj4lszo1wij para essa UT errada.
+    //
+    // Dono: o SERVIDOR. Numa parcela já servida, a relação `ut` do servidor
+    // é a verdade; só se resolve/cria quando o servidor ainda não a tem.
+    final existingServerId =
+        parcela.uuid.startsWith('pb-') ? parcela.uuid.substring(3) : null;
+
+    String? utId;
+    if (existingServerId != null) {
+      utId = await _utIdDoServidor(existingServerId);
+    }
+
+    if (utId == null) {
+      final propId = await _getOrCreatePropriedadeId(propName);
+      utId = (propId != null) ? await _getOrCreateUtId(propId, propUtValido) : null;
+    }
     // Campos MRV (RC-10/RS-01/RS-02/RG-02) — vão junto em qualquer schema.
     // status_verificacao é select no servidor com values
     // [pendente,revisado,aprovado] (1778900000_parcelas_mrv_verificacao.js).
@@ -2171,9 +2392,6 @@ class SyncService extends ChangeNotifier {
         }
       }
     }
-
-    final existingServerId =
-        parcela.uuid.startsWith('pb-') ? parcela.uuid.substring(3) : null;
 
     final record = await _withRetry(() async {
       final freshFiles = <http.MultipartFile>[];
