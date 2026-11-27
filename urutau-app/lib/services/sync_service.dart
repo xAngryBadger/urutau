@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
 import '../data/database.dart';
 import '../models/conflict_info.dart';
 import '../widgets/conflict_resolution_dialog.dart';
@@ -21,6 +22,17 @@ import 'password_service.dart';
 import '../main.dart' as main;
 
 const String kForcedOfflineKey = 'forced_offline_mode';
+
+/// (A-04, 2026-11-24) Ficheiro de foto baixado do servidor.
+///
+/// Carrega o SHA-256 do CONTEÚDO porque o PocketBase renomeia o ficheiro no
+/// upload — o nome não é identidade estável, o hash é.
+class _FotoServidorBaixada {
+  _FotoServidorBaixada(this.arquivo, this.bytes, this.hash);
+  final String arquivo;
+  final List<int> bytes;
+  final String hash;
+}
 
 /// HTTP client com timeout global em todas as requisições.
 class _TimeoutHttpClient extends http.BaseClient {
@@ -1368,8 +1380,10 @@ class SyncService extends ChangeNotifier {
               parcelaUuid,
             );
             // v28 MRV: aplica metadados das fotos vindos do servidor
+            // A-01: materializa as fotos (download + linha local).
             await _aplicarFotosMetaDoServidor(
-                parcelaUuid, rec.getStringValue('fotos_meta'));
+                parcelaUuid, rec.getStringValue('fotos_meta'),
+                serverParcelaId: rec.id);
           }
           if (existing.deletedAt != null) {
             // Q3 item 6: soft-delete LOCAL tem precedência sobre o servidor.
@@ -1400,6 +1414,11 @@ class SyncService extends ChangeNotifier {
               debugPrint('Erro ao remapear parcela duplicada: $e');
             }
           }
+          // A-01: a parcela duplicada remapeada também tem de receber as
+          // fotos do servidor (o `fotos_meta` é do servidor).
+          await _aplicarFotosMetaDoServidor(
+              parcelaUuid, rec.getStringValue('fotos_meta'),
+              serverParcelaId: rec.id);
           continue;
         }
 
@@ -1478,6 +1497,12 @@ class SyncService extends ChangeNotifier {
           statusParcela: Value(statusVer.isNotEmpty ? statusVer : 'pendente'),
         ));
         importados++;
+        // A-01 (2026-11-23): materializa as fotos da parcela acabada de
+        // importar. Sem isto, numa BD nova o pull traz a parcela e as plantas
+        // mas as FOTOS FICAVAM AUSENTES do dispositivo.
+        await _aplicarFotosMetaDoServidor(
+            parcelaUuid, rec.getStringValue('fotos_meta'),
+            serverParcelaId: rec.id);
       }
 
       // 4. Renumerar parcelas dentro de cada UT para 1, 2, 3...
@@ -1685,6 +1710,50 @@ class SyncService extends ChangeNotifier {
             ? DateTime.tryParse(plantaRec.created) ?? DateTime.now()
             : DateTime.now();
 
+        // >>> A-02 (2026-11-23) — o pull tem de MATERIALIZAR a foto da planta.
+        //
+        // O push sobe a foto no campo `foto_especie` do registo da planta
+        // (sync_service.dart:2619). O pull NUNCA lia esse campo: a planta
+        // importada ficava com `fotoEspeciePath = null`, ou seja, a foto de
+        // espécie não chegava ao dispositivo — e o roundtrip push→pull→push
+        // perdia-a.
+        //
+        // Dono: o pull de plantas (`_pullPlantasDoServidor`).
+        final fotoEspecieServidor = plantaRec.getStringValue('foto_especie');
+        String? fotoEspeciePathLocal;
+        if (fotoEspecieServidor.isNotEmpty) {
+          fotoEspeciePathLocal = await _baixarFotoDaPlanta(
+            plantaRec: plantaRec,
+            plantaUuid: plantaUuid,
+            arquivoServidor: fotoEspecieServidor,
+          );
+          if (fotoEspeciePathLocal != null) {
+            // A-02: a foto da planta entra no catálogo de evidência com o
+            // hash do ficheiro REALMENTE descarregado. Sem isto o guard RC-04
+            // do push da planta (sync_service.dart:2594) não encontraria
+            // hash nenhum e ficaria desligado para as plantas.
+            final hash = await ImageService.sha256De(fotoEspeciePathLocal);
+            final bytes = await File(fotoEspeciePathLocal).length();
+            await _db.registrarFotoCatalogo(
+              objetoUuid: plantaUuid,
+              entidadeTipo: 'planta',
+              entidadeUuid: plantaUuid,
+              caminhoOriginal: fotoEspeciePathLocal,
+              capturadoEm: createdAt,
+            );
+            if (hash != null) {
+              await _db.registrarHashDoAtivo(
+                ativoUuid: 'legado-ativo-$plantaUuid',
+                sha256: hash,
+                bytes: bytes,
+                papel: 'bruto',
+              );
+            }
+          }
+        }
+        // o dono da medição vem do servidor (`autor` no corpo do push)
+        final autorServidor = plantaRec.getStringValue('autor');
+
         if (existing == null) {
           await _db.insertPlanta(PlantasCompanion(
             uuid: Value(plantaUuid),
@@ -1698,6 +1767,12 @@ class SyncService extends ChangeNotifier {
             updatedAt: Value(createdAt),
             serverPlantaId: Value(plantaRec.id),
             parcelaServerId: Value(parcelaServerId),
+            // A-02: a foto da planta vem do servidor
+            fotoEspeciePath:
+                fotoEspeciePathLocal == null ? const Value.absent() : Value(fotoEspeciePathLocal),
+            autorUuid: (autorServidor.isNotEmpty)
+                ? Value(autorServidor)
+                : const Value.absent(),
           ));
           inseridas++;
         } else {
@@ -1712,6 +1787,14 @@ class SyncService extends ChangeNotifier {
             updatedAt: Value(createdAt),
             serverPlantaId: Value(plantaRec.id),
             parcelaServerId: Value(parcelaServerId),
+            // A-02: só escreve quando o download deu algo — nunca apaga um
+            // caminho local válido com um null vindo do servidor.
+            fotoEspeciePath: fotoEspeciePathLocal == null
+                ? const Value.absent()
+                : Value(fotoEspeciePathLocal),
+            autorUuid: (autorServidor.isNotEmpty)
+                ? Value(autorServidor)
+                : const Value.absent(),
           ), plantaUuid);
           atualizadas++;
         }
@@ -2047,14 +2130,30 @@ class SyncService extends ChangeNotifier {
   /// (uuid, nome, sha256, lat/long, autor, timestamp) — o pitch promete
   /// "cada foto recebe hash SHA-256, GPS, timestamp e dono"; isso sobe
   /// junto com a parcela pra o auditor refazer a conta.
-  Future<String> _fotosMetaJson(String parcelaUuid) async {
-    final fotos = await _db.getFotosByParcela(parcelaUuid);
+  ///
+  /// >>> A-03 (2026-11-24) — o `arquivo` tem de ser o NOME REAL NO SERVIDOR.
+  ///
+  /// Antes gravava `f.filePath.split(...).last` — o basename do ficheiro
+  /// LOCAL (o nome que a câmara deu). Mas o push sobe o ficheiro com o nome
+  /// gerado por `_gerarNomeFotoParcela`. O `fotos_meta` acabava a anunciar
+  /// ficheiros INEXISTENTES no servidor: o pull descarregava (HTTP 404) e as
+  /// fotos nunca chegavam ao dispositivo.
+  ///
+  /// Agora recebe a MESMA lista (`fotoPathsAndNames`) que o upload usa, e só
+  /// anuncia as fotos cujo ficheiro existe — exactamente as que sobem.
+  Future<String> _fotosMetaJson(
+    Parcela parcela,
+    List<FotosParcelaData> fotos,
+    List<Map<String, dynamic>> fotoPathsAndNames,
+  ) async {
     final lista = <Map<String, dynamic>>[];
-    for (final f in fotos) {
+    for (final entry in fotoPathsAndNames) {
+      final i = entry['index'] as int;
+      final f = fotos[i];
       final hash = await _db.hashDoAtivoDaFoto(f.uuid);
       lista.add({
         'uuid': f.uuid,
-        'arquivo': f.filePath.split(RegExp(r'[\\/]')).last,
+        'arquivo': entry['name'] as String,
         'sha256': hash,
         'latitude': f.latitude,
         'longitude': f.longitude,
@@ -2067,19 +2166,131 @@ class SyncService extends ChangeNotifier {
 
   /// v28 MRV: aplica no banco local o fotos_meta vindo do servidor
   /// (atualiza GPS/dono das fotos PELOS dados do servidor, sem apagar hash).
+  ///
+  /// >>> A-01 (2026-11-23) — o pull tem de MATERIALIZAR as fotos.
+  ///
+  /// Antes, este método só fazia UPDATE de fotos que JÁ existissem localmente.
+  /// Numa BD nova (ou depois de um `pm clear`) o pull importava a parcela e
+  /// as plantas mas as FOTOS FICAVAM AUSENTES do dispositivo — e o roundtrip
+  /// push→pull→push perdia-as (o re-push mandava `fotos_meta: []`).
+  ///
+  /// Dono: o pull. Agora este método:
+  ///   1. descarrega os ficheiros da foto do servidor para `<docs>/fotos/`;
+  ///   2. garante a LINHA em `fotosParcela` (idempotente);
+  ///   3. aplica GPS/dono do servidor à linha.
+  ///
+  /// >>> CASAMENTO POR SHA-256 (A-04, 2026-11-24) — NÃO por nome.
+  ///
+  /// O PocketBase RENOMEIA o ficheiro no upload (acrescenta um sufixo
+  /// aleatório: `AuditUt...FotoParcela01.jpg` → `audit_ut..._fxxt6448ds.jpg`).
+  /// Por isso o `arquivo` do `fotos_meta` NUNCA é o nome real no servidor e
+  /// o download por nome dava HTTP 404 — as fotos nunca chegavam ao
+  /// dispositivo.
+  ///
+  /// O `fotos_meta` traz o `sha256` de cada foto — que é a identidade do
+  /// CONTEÚDO. O pull lê a lista autoritativa do produtor (`fotos_parcela`, os
+  /// nomes REAIS) e casa cada ficheiro com a entrada do `fotos_meta` pelo
+  /// hash. Como fallback (hash ausente em dados legados) usa a ORDEM — o push
+  /// sobe os ficheiros na mesma ordem em que escreve o `fotos_meta`.
+  ///
+  /// Isto conserta também os registos JÁ EXISTENTES no servidor, cujo
+  /// `fotos_meta` aponta para nomes que nunca existiram.
   Future<void> _aplicarFotosMetaDoServidor(
-      String parcelaUuid, String fotosMetaJson) async {
+      String parcelaUuid, String fotosMetaJson,
+      {required String serverParcelaId}) async {
     if (fotosMetaJson.trim().isEmpty) return;
     try {
       final lista = jsonDecode(fotosMetaJson);
       if (lista is! List) return;
+
+      // 1) o que já está materializado localmente?
+      final locais = await _db.getFotosByParcela(parcelaUuid);
+      final localPorUuid = <String, FotosParcelaData>{
+        for (final f in locais) f.uuid: f,
+      };
+      bool materializado(String uuid) {
+        final l = localPorUuid[uuid];
+        return l != null && File(l.filePath).existsSync();
+      }
+
+      final pendentes = <Map<dynamic, dynamic>>[];
       for (final item in lista) {
         if (item is! Map) continue;
-        final uuid = item['uuid']?.toString();
-        if (uuid == null || uuid.isEmpty) continue;
+        final uuid = item['uuid']?.toString() ?? '';
+        if (uuid.isEmpty) continue;
+        if (!materializado(uuid)) {
+          pendentes.add(item);
+        } else {
+          // já existe: só actualiza os metadados do servidor
+          final lat = item['latitude'];
+          final lon = item['longitude'];
+          final autor = item['autor']?.toString();
+          await _db.updateFotoParcelaCampos(
+            uuid,
+            latitude: lat is num ? lat.toDouble() : null,
+            longitude: lon is num ? lon.toDouble() : null,
+            autorUuid: (autor != null && autor.isNotEmpty) ? autor : null,
+          );
+        }
+      }
+      if (pendentes.isEmpty) return;
+
+      // 2) ficheiros REAIS do bucket da parcela (lista do produtor)
+      final record = await _pb!.collection('parcelas').getOne(serverParcelaId);
+      final arquivosServidor = record.getListValue<String>('fotos_parcela');
+      if (arquivosServidor.isEmpty) return;
+
+      // 3) baixa o bucket e indexa pelo hash do CONTEÚDO
+      final baixadosOrdenados = <_FotoServidorBaixada>[];
+      final porHash = <String, _FotoServidorBaixada>{};
+      for (final arq in arquivosServidor) {
+        final b = await _baixarArquivoDoServidor(record, arq);
+        if (b == null) continue;
+        baixadosOrdenados.add(b);
+        porHash[b.hash] = b;
+      }
+
+      // 4) casa cada entrada pendente com um ficheiro do servidor
+      int indiceOrdem = 0;
+      for (final item in pendentes) {
+        final uuid = item['uuid']?.toString() ?? '';
         final lat = item['latitude'];
         final lon = item['longitude'];
         final autor = item['autor']?.toString();
+        final sha = item['sha256']?.toString();
+        final capturadoEm =
+            DateTime.tryParse(item['capturada_em']?.toString() ?? '') ??
+                DateTime.now();
+
+        // casamento por hash (identidade do conteúdo)
+        _FotoServidorBaixada? alvo;
+        if (sha != null && sha.isNotEmpty && sha != 'null') {
+          alvo = porHash[sha];
+        }
+        // fallback por ORDEM — o push sobe na mesma ordem do fotos_meta
+        alvo ??= (indiceOrdem < baixadosOrdenados.length)
+            ? baixadosOrdenados[indiceOrdem]
+            : null;
+        indiceOrdem++;
+        if (alvo == null) {
+          debugPrint('Foto $uuid: não encontrada no servidor (sem hash nem ordem)');
+          continue;
+        }
+
+        final caminhoLocal =
+            await _gravarFotoLocal(alvo.bytes, alvo.arquivo, uuid);
+        if (caminhoLocal == null) continue;
+
+        await _db.garantirFotoParcela(
+          fotoUuid: uuid,
+          parcelaUuid: parcelaUuid,
+          filePath: caminhoLocal,
+          latitude: lat is num ? lat.toDouble() : null,
+          longitude: lon is num ? lon.toDouble() : null,
+          autorUuid: (autor != null && autor.isNotEmpty) ? autor : null,
+          capturedAt: capturadoEm,
+          sha256Servidor: alvo.hash,
+        );
         await _db.updateFotoParcelaCampos(
           uuid,
           latitude: lat is num ? lat.toDouble() : null,
@@ -2089,6 +2300,94 @@ class SyncService extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('fotos_meta inválido vindo do servidor: $e');
+    }
+  }
+
+  /// (A-02, 2026-11-23) Descarrega a foto de espécie da planta do servidor
+  /// para `<docs>/fotos/` e devolve o caminho local (ou null).
+  ///
+  /// A foto vive no bucket da PLANTA (campo `foto_especie`), não no da
+  /// parcela — por isso o download usa o record da planta.
+  Future<String?> _baixarFotoDaPlanta({
+    required RecordModel plantaRec,
+    required String plantaUuid,
+    required String arquivoServidor,
+  }) async {
+    if (kIsWeb) return null;
+    try {
+      final url = _pb!.files.getUrl(plantaRec, arquivoServidor);
+      final resp = await http.get(url);
+      if (resp.statusCode != 200) {
+        debugPrint('Foto da planta $arquivoServidor: HTTP ${resp.statusCode}');
+        return null;
+      }
+
+      final dir = await getApplicationDocumentsDirectory();
+      final photosDir = Directory(p.join(dir.path, 'fotos'));
+      if (!photosDir.existsSync()) {
+        await photosDir.create(recursive: true);
+      }
+      // nome determinístico: mesmo ficheiro do servidor → mesmo caminho local
+      final safeName = _sanitizeFileName(arquivoServidor);
+      final destPath = p.join(photosDir.path, '$plantaUuid-$safeName');
+      final destFile = File(destPath);
+      await destFile.writeAsBytes(resp.bodyBytes);
+      return destPath;
+    } catch (e) {
+      debugPrint('Erro ao baixar foto da planta $arquivoServidor: $e');
+      return null;
+    }
+  }
+
+  /// (A-04, 2026-11-24) Baixa um ficheiro do bucket de um registo e devolve
+  /// os bytes + o SHA-256 do CONTEÚDO.
+  ///
+  /// O hash é a identidade da foto — o PocketBase renomeia o ficheiro no
+  /// upload, por isso o nome não serve para casar a foto com o `fotos_meta`.
+  Future<_FotoServidorBaixada?> _baixarArquivoDoServidor(
+      RecordModel record, String arquivoServidor) async {
+    if (kIsWeb) return null;
+    try {
+      final url = _pb!.files.getUrl(record, arquivoServidor);
+      final resp = await http.get(url);
+      if (resp.statusCode != 200) {
+        debugPrint('Foto $arquivoServidor: HTTP ${resp.statusCode} no download');
+        return null;
+      }
+      final bytes = resp.bodyBytes;
+      final hash = sha256.convert(bytes).toString();
+      return _FotoServidorBaixada(arquivoServidor, bytes, hash);
+    } catch (e) {
+      debugPrint('Erro ao baixar foto $arquivoServidor: $e');
+      return null;
+    }
+  }
+
+  /// (A-04, 2026-11-24) Grava os bytes da foto em `<docs>/fotos/` e devolve o
+  /// caminho local.
+  ///
+  /// Nome determinístico (uuid + nome do servidor) para que um pull repetido
+  /// não multiplica ficheiros. A EXTENSÃO é preservada — `_sanitizeFileName`
+  /// remove o ponto, e uma foto sem extensão deixa de ser reconhecível.
+  Future<String?> _gravarFotoLocal(
+      List<int> bytes, String arquivoServidor, String uuidFoto) async {
+    if (kIsWeb) return null;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final photosDir = Directory(p.join(dir.path, 'fotos'));
+      if (!photosDir.existsSync()) {
+        await photosDir.create(recursive: true);
+      }
+      final base = p.basenameWithoutExtension(arquivoServidor);
+      final ext = p.extension(arquivoServidor).replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+      final safeBase = _sanitizeFileName(base);
+      final nome = ext.isEmpty ? '$uuidFoto-$safeBase' : '$uuidFoto-$safeBase.$ext';
+      final destPath = p.join(photosDir.path, nome);
+      await File(destPath).writeAsBytes(bytes);
+      return destPath;
+    } catch (e) {
+      debugPrint('Erro ao gravar foto $arquivoServidor: $e');
+      return null;
     }
   }
 
@@ -2323,6 +2622,32 @@ class SyncService extends ChangeNotifier {
     // status_verificacao é select no servidor com values
     // [pendente,revisado,aprovado] (1778900000_parcelas_mrv_verificacao.js).
     // O valor local default é 'ativa' (legado) — mandar cru dava 400.
+    // >>> A-03 (2026-11-24) — o `fotos_meta` tem de anunciar os ficheiros
+    // que o push REALMENTE sobe.
+    //
+    // Antes, `_fotosMetaJson` gravava o basename do `filePath` LOCAL (o nome
+    // da câmara) enquanto o push sobia o ficheiro com o nome gerado por
+    // `_gerarNomeFotoParcela`. O `fotos_meta` acabava a apontar para ficheiros
+    // INEXISTENTES no servidor: o pull tentava descarregar (HTTP 404) e as
+    // fotos nunca chegavam ao dispositivo.
+    //
+    // A lista (foto local → nome NO SERVIDOR) é calculada UMA vez e usada
+    // tanto no `fotos_meta` como no upload — assim nunca divergem.
+    final fotos = await _db.getFotosByParcela(parcela.uuid);
+    final fotoPathsAndNames = <Map<String, dynamic>>[];
+    if (!kIsWeb) {
+      for (int i = 0; i < fotos.length; i++) {
+        final foto = fotos[i];
+        final file = File(foto.filePath);
+        if (await file.exists()) {
+          fotoPathsAndNames.add({
+            'index': i,
+            'name': _gerarNomeFotoParcela(parcela, i),
+          });
+        }
+      }
+    }
+
     final mrvBody = <String, dynamic>{
       'latitude': parcela.latitude,
       'longitude': parcela.longitude,
@@ -2334,7 +2659,7 @@ class SyncService extends ChangeNotifier {
       'status_verificacao': _statusVerificacaoParaServidor(parcela.statusParcela),
       // v28 MRV: metadados por foto (hash + GPS + timestamp + dono) —
       // promessa do pitch: "cada foto recebe hash SHA-256, GPS, timestamp e dono"
-      'fotos_meta': await _fotosMetaJson(parcela.uuid),
+      'fotos_meta': await _fotosMetaJson(parcela, fotos, fotoPathsAndNames),
       // RT-01/RC-11: vínculo projeto/período + SOP aplicado nesta medição
       'projeto_id': parcela.projetoUuid,
       'periodo_id': parcela.periodoUuid,
@@ -2375,23 +2700,9 @@ class SyncService extends ChangeNotifier {
       };
     }
 
-    final fotos = await _db.getFotosByParcela(parcela.uuid);
-    final fotoPathsAndNames = <Map<String, dynamic>>[];
-
-    if (!kIsWeb) {
-      for (int i = 0; i < fotos.length; i++) {
-        final foto = fotos[i];
-      final path = foto.filePath;
-      final file = File(path);
-      if (await file.exists()) {
-        final nomeArquivo = _gerarNomeFotoParcela(parcela, i);
-          fotoPathsAndNames.add({
-            'index': i,
-            'name': nomeArquivo,
-          });
-        }
-      }
-    }
+    // A-03: `fotos` e `fotoPathsAndNames` foram calculados ACIMA, antes do
+    // `mrvBody` — a mesma lista alimenta o `fotos_meta` e o upload, para que
+    // o `fotos_meta` nunca aponte para um ficheiro que não foi subido.
 
     final record = await _withRetry(() async {
       final freshFiles = <http.MultipartFile>[];

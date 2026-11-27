@@ -365,6 +365,23 @@ class BackupService {
       } else if (name == 'urutau.sqlite') {
         sqliteFile = file;
       } else if (name.startsWith('fotos/') && name.length > 6) {
+        // >>> B-01 (BLOCKER, 2026-11-12) — rejeitar path traversal ANTES de
+        // qualquer efeito no disco.
+        //
+        // O staging é `<docs>/restore_pending_fotos/` e o banco vivo é
+        // `<docs>/urutau.sqlite`. Uma entrada ZIP `fotos/../urutau.sqlite`
+        // resolvia para o banco VIVO e escrevia lá o conteúdo do atacante
+        // (reproduzido: o banco vivo passou a conter `POWN`).
+        //
+        // Dono da regra: a VALIDAÇÃO DO CONTEÚDO DO ARCHIVE. A validação
+        // acontece aqui, na recolha, para que um ZIP malicioso seja rejeitado
+        // ANTES de copiar o banco actual, criar pastas ou marcar o restore
+        // pendente — zero efeito colateral.
+        final relativePath = name.substring('fotos/'.length);
+        if (!_caminhoSeguroDentroDoStaging(relativePath)) {
+          return 'Backup ZIP inválido: entrada de foto com caminho inseguro '
+              '($name).';
+        }
         photoFiles.add(file);
       }
     }
@@ -435,6 +452,8 @@ class BackupService {
     await pendingFotosDir.create(recursive: true);
 
     for (final photoFile in photoFiles) {
+      // o caminho ja foi validado na recolha do archive (dono unico:
+      // `_caminhoSeguroDentroDoStaging`, aplicado antes de qualquer efeito)
       final relativePath = photoFile.name.substring('fotos/'.length);
       final destPath = p.join(pendingFotosPath, relativePath);
       final destFile = File(destPath);
@@ -458,6 +477,48 @@ class BackupService {
     }
 
     return message;
+  }
+
+  /// Verifica que um caminho relativo de uma entrada do ZIP fica DENTRO do
+  /// directório de staging.
+  ///
+  /// >>> B-01 (BLOCKER, 2026-11-12) — path traversal no restore.
+  ///
+  /// Sem esta guarda, a entrada `fotos/../urutau.sqlite` resolvia para
+  /// `<docs>/urutau.sqlite` — o **banco de dados vivo** — e o restore escrevia
+  /// lá o conteúdo do ZIP (reproduzido: banco vivo = `POWN`).
+  ///
+  /// Regras aplicadas:
+  ///   - não pode ser absoluto (`/`, `\` ou drive letter);
+  ///   - não pode conter qualquer segmento `..`;
+  ///   - não pode conter separadores alternativos (`\` em Windows) nem
+  ///     caracteres de controlo;
+  ///   - depois de normalizado, tem de continuar dentro do staging.
+  @visibleForTesting
+  static bool caminhoSeguroDentroDoStaging(String relativePath) =>
+      _caminhoSeguroDentroDoStaging(relativePath);
+
+  static bool _caminhoSeguroDentroDoStaging(String relativePath) {
+    if (relativePath.isEmpty) return false;
+    // caminho absoluto (POSIX, Windows ou UNC)
+    if (relativePath.startsWith('/') ||
+        relativePath.startsWith('\\') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(relativePath)) {
+      return false;
+    }
+    // separadores alternativos que o Windows também entende
+    final normalizado = relativePath.replaceAll('\\', '/');
+    // qualquer segmento `..` (o nome pode ser `..` ou `../x` ou `a/../b`)
+    for (final segmento in normalizado.split('/')) {
+      if (segmento == '..') return false;
+      if (segmento.isEmpty) continue;
+      // caracteres de controlo (inclui NUL) não são legítimos num caminho
+      if (RegExp(r'[\x00-\x1f]').hasMatch(segmento)) return false;
+    }
+    // verificação final: o caminho normalizado não pode escapar do staging
+    final combinado = p.normalize(p.join('staging', normalizado));
+    return combinado.startsWith(p.normalize('staging') + p.separator) ||
+        combinado == p.normalize('staging');
   }
 
   static Future<void> _copyDirectory(Directory source, Directory destination) async {

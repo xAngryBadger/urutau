@@ -1369,6 +1369,68 @@ VGVG0069;UT04;0.0;1''';
     );
   }
 
+  /// (A-01, 2026-11-23) Garante que existe uma LINHA em `fotosParcela` para
+  /// a foto `fotoUuid` da parcela `parcelaUuid`.
+  ///
+  /// Dono: o pull. Antes, o pull só fazia UPDATE das fotos que já existissem
+  /// localmente (`updateFotoParcelaCampos`) — numa BD nova as fotos do
+  /// servidor nunca eram materializadas e o roundtrip push→pull→push perdia
+  /// as fotos (enviava `fotos_meta: []`).
+  ///
+  /// Idempotente: se a linha já existe, devolve false e não toca nela.
+  /// Se não existe, insere e regista a foto no catálogo de evidência
+  /// (`ativos_brutos`), para que o hash, a viagem e a auditoria funcionem.
+  Future<bool> garantirFotoParcela({
+    required String fotoUuid,
+    required String parcelaUuid,
+    required String filePath,
+    double? latitude,
+    double? longitude,
+    String? autorUuid,
+    DateTime? capturedAt,
+    String? sha256Servidor,
+  }) async {
+    final existente = await (select(fotosParcela)
+          ..where((t) => t.uuid.equals(fotoUuid)))
+        .getSingleOrNull();
+    if (existente != null) return false;
+
+    await into(fotosParcela).insert(FotosParcelaCompanion.insert(
+      uuid: fotoUuid,
+      parcelaUuid: parcelaUuid,
+      filePath: filePath,
+      latitude: latitude == null ? const Value.absent() : Value(latitude),
+      longitude: longitude == null ? const Value.absent() : Value(longitude),
+      autorUuid: autorUuid == null ? const Value.absent() : Value(autorUuid),
+      // a foto veio do servidor: já está lá, não está "capturado" localmente.
+      arquivoEstado: const Value('enviado_verificado'),
+      enviadoVerificadoEm: Value(DateTime.now()),
+      createdAt: capturedAt == null
+          ? const Value.absent()
+          : Value(capturedAt),
+    ));
+    // a foto entra no catálogo de evidência com o MESMO caminho/hash do
+    // servidor — é o que permite ao guard RC-04 do push revalidar.
+    await registrarFotoCatalogo(
+      objetoUuid: fotoUuid,
+      entidadeTipo: 'parcela',
+      entidadeUuid: parcelaUuid,
+      caminhoOriginal: filePath,
+      capturadoEm: capturedAt ?? DateTime.now(),
+    );
+    // A-04 (2026-11-24): se o servidor anunciou o hash, grava-o no catálogo
+    // — sem isto o re-push mandaria `sha256: null` no fotos_meta.
+    if (sha256Servidor != null && sha256Servidor.isNotEmpty) {
+      await registrarHashDoAtivo(
+        ativoUuid: 'legado-ativo-$fotoUuid',
+        sha256: sha256Servidor,
+        bytes: 0,
+        papel: 'bruto',
+      );
+    }
+    return true;
+  }
+
   Future<int> insertFotoParcela(FotosParcelaCompanion foto) async {
     final id = await into(fotosParcela).insert(foto);
     // >>> t9 S2 (H4): foto nova nasce no catálogo de evidência
@@ -1497,14 +1559,43 @@ VGVG0069;UT04;0.0;1''';
   }
 
   /// (S3 H4) hash do ativo de uma foto, para recheck no upload.
+  ///
+  /// >>> BUG (achado na auditoria de fotos, 2026-11-12) — a leitura nunca
+  /// encontrava a hash.
+  ///
+  /// A implementação anterior filtrava por
+  ///   `entidadeUuid = fotoUuid  AND  papel = 'derivado'`
+  /// mas a linha VIVA em `ativos_brutos` é criada por `registrarFotoCatalogo`
+  /// (database.dart:2176-2191) com:
+  ///   uuid         = 'legado-ativo-<fotoUuid>'
+  ///   entidadeUuid = <parcelaUuid>     (a PARCELA, não a foto)
+  ///   papel        = 'bruto'           (default da tabela, mrv_tables.dart:313)
+  ///
+  /// Resultado: o filtro nunca casava, `hashDoAtivoDaFoto` devolvia SEMPRE
+  /// null e o guard de integridade no upload (sync_service.dart) ficava
+  /// permanentemente desligado — a promessa "cada foto recebe SHA-256" não se
+  /// cumpria no push.
+  ///
+  /// Dono: `ativos_brutos` é a fonte. A leitura segue o `uuid` do ACTIVO
+  /// (`legado-ativo-<fotoUuid>`), que é a chave real da linha.
   Future<String?> hashDoAtivoDaFoto(String fotoUuid) async {
+    // caminho real da linha viva: 'legado-ativo-<fotoUuid>'
     final row = await (select(ativosBrutos)
+          ..where((t) => t.uuid.equals('legado-ativo-$fotoUuid'))
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+    if (row != null) return row.sha256;
+
+    // compatibilidade: activos registados com outro esquema (derivado por
+    // entidade) — mantém o caminho anterior como fallback.
+    final legado = await (select(ativosBrutos)
           ..where((t) =>
               t.entidadeUuid.equals(fotoUuid) & t.papel.equals('derivado'))
           ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
           ..limit(1))
         .getSingleOrNull();
-    return row?.sha256;
+    return legado?.sha256;
   }
 
   /// RG-06: true se existe incidente BLOQUEADOR de crédito ainda aberto que
