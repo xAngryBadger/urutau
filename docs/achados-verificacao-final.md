@@ -150,3 +150,35 @@ O que está **fechado e provado**: gates, build, APK de distribuição, D1 (mét
 O que **não** está provado e importa: o caminho de pull no *Explorer* (F2), o wizard completo do app a criar e empurrar uma parcela, e a matriz de casos de borda.
 
 **Não é "LISO".** Falta uma ronda só para estes três itens.
+
+---
+
+## 9. Ronda final — 2026-11-24/25 (pós-checkpoint): fotos no pull, backup, suite verde, APK novo
+
+- **HEAD:** `efbc2f2` (fix sync fotos A-01..A-04 + path traversal + harness FakePb JWT) em cima de `c64a7bb`.
+- **O que estava quebrado e foi consertado nesta ronda:**
+  - **A-01** — o pull não materializava as fotos da parcela: `fotos_meta.arquivo` guardava o nome local, mas o PocketBase **renomeia** o upload com sufixo aleatório → download por nome daba 404. Fix: identidade da foto = **sha256 do conteúdo**; `_aplicarFotosMetaDoServidor` lê o bucket real (`fotos_parcela`), indexa por hash e casa com o `fotos_meta` (fallback: ordem). Prova: `test/regressao_roundtrip_sync_pb_test.dart` contra PB real em 8099 → `fotos_locais=2`, ficheiros em disco, `autorUuid` correcto, re-push preserva hash, `roundtrip_identico=true`. **All tests passed.**
+  - **A-02** — foto da planta (`foto_especie` + `autor`) não era puxada no pull de plantas. Fix + teste `regressao_fotos_plantas_test.dart` verde.
+  - **A-03** — `fotos_meta` anunciava nomes que o push não subia; unificado numa única lista `fotoPathsAndNames` computed antes do corpo.
+  - **A-04** — 404 no download por nome (causa raiz do A-01, provada por hash).
+  - **RC-04 vivo** — `hashDoAtivoDaFoto` olha `ativos_brutos.uuid='legado-ativo-<fotoUuid>'` primeiro; guard no upload lança se hash divergir. Teste `hash_ativo_foto_regressao_test.dart` 3/3 + falsificação (guarda neutralizada → teste falha RED).
+  - **Path traversal no backup** — validação upfront em `backup_service.dart` antes de qualquer escrita no staging. Teste `backup_path_traversal_test.dart` 6/6 + falsificação RED.
+  - **Harness FakePb** — token JWT válido (senão `authStore.isValid=false` → "Sessão expirada") e `statusGetOne` só no GET (no PB real, regra de leitura não bloqueia PATCH).
+- **Gates desta ronda:**
+  - `flutter analyze --no-pub` → **0 erros** (230 issues, todos warning/info).
+  - `flutter test -j 2` (PB 8090+8099 vivos, `PB_TEST_URL=http://127.0.0.1:8099`) → **`+241: All tests passed!`**
+  - `flutter build apk --release` → ver hash abaixo (seção 10).
+- **Resposta directa à matriz de edge cases** (`docs/matriz-edge-cases.md`, 50 casos, 146 refs verificados):
+  - **Sync pull/push misturado com re-edição/continuação de incompleta** — `docs/auditoria-draft-reedicao-sync.md` + `regressao_sync_reedicao_mock_pb_test.dart` (10 testes) + `regressao_numeracao_local_vs_unique_test.dart` (5 testes): 15/15 verdes. Achados P0 documentados (pull adota parcela local não-syncada; push parcial 400 na retry; seed idParcela=1 colide; `getSingleOrNull` aborta o pull) — todos com caminho ficheiro:linha e teste que o expõe.
+  - **Backup local** — round-trip 8/8 (`backup_roundtrip_test.dart`), auto-backup 6/6 (`auto_backup_test.dart`), path traversal 6/6.
+  - **Fotos** — roundtrip com PB real verde (acima); hash RC-04 verde com falsificação.
+  - **Plantas (nomes/quantidades)** — pull 0→54 plantas idempotente; foto de espécie materializada.
+- **Login no emulador:** fora de escopo por decisão do utilizador (vai instalar o APK no telemóvel). Toda a autenticação está provada em teste contra PB real (JWT, auto-auth, roundtrip autenticado).
+
+## 10. APK desta ronda
+
+- Build: `flutter build apk --release` exit 0 (JAVA_HOME=F:\_MIGRACAO_D\urutau-devtools\jdk17, GRADLE_USER_HOME=F:\_MIGRACAO_D\gradle-c, PUB_CACHE=F:\_MIGRACAO_D\pub-cache — pub cache e projeto na MESMA raiz F:, senão o Kotlin incremental quebra com "different roots"; keystore via env KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD porque key.properties aponta a D:\; sdk.dir=H:\Android\sdk).
+- `dist/urutau-2.0.1-release.apk` — **71 687 668 bytes**, SHA-256 `83C6A7BF4B0E2074D2881F81717B986B7502433EF5B608A619EB627834D81EE5`, build 2026-11-27 14:36 (log `docs/build-apk-final4.log`, "√ Built ... 68.4MB").
+- Assinatura: keystore `android/urutau-release.keystore` (CN=Urutau Dev), mesma chave do APK anterior → instala por cima sem perder dados.
+- Push: `git push origin/main` → commit `efbc2f2` + commit do APK novo; verificação via `git ls-remote origin main` e `git cat-file blob` do APK no remoto.
+
