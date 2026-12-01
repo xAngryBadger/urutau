@@ -178,7 +178,7 @@ O que **não** está provado e importa: o caminho de pull no *Explorer* (F2), o 
 ## 10. APK desta ronda
 
 - Build: `flutter build apk --release` exit 0 (JAVA_HOME=F:\_MIGRACAO_D\urutau-devtools\jdk17, GRADLE_USER_HOME=F:\_MIGRACAO_D\gradle-c, PUB_CACHE=F:\_MIGRACAO_D\pub-cache — pub cache e projeto na MESMA raiz F:, senão o Kotlin incremental quebra com "different roots"; keystore via env KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD porque key.properties aponta a D:\; sdk.dir=H:\Android\sdk).
-- `dist/urutau-2.0.1-release.apk` — **71 687 668 bytes**, SHA-256 `83C6A7BF4B0E2074D2881F81717B986B7502433EF5B608A619EB627834D81EE5`, build 2026-11-27 14:36 (log `docs/build-apk-final4.log`, "√ Built ... 68.4MB").
+- `dist/urutau-2.0.1-release.apk` — **72 182 436 bytes**, SHA-256 `1FCE041BD8BD805191075502FE1E44FD7470FA7B91DA121A01E88EEDE9DCD19B`, build 2026-11-28 12:41 (log `docs/build-apk-observacoes.log`, "√ Built ... 68.8MB"). Inclui v33: campo **Observações (opcional)** na tela Adicionar/Editar Planta (Drift schema 33 idempotente + migration PB `1779600000_updated_plantas_observacoes` + sync push/pull + teste `observacoes_planta_test.dart`).
 - Assinatura: keystore `android/urutau-release.keystore` (CN=Urutau Dev), mesma chave do APK anterior → instala por cima sem perder dados.
-- Push: `git push origin/main` → commit `efbc2f2` + commit do APK novo; verificação via `git ls-remote origin main` e `git cat-file blob` do APK no remoto.
+- Push: `git push origin/main` → commit `2fa689c`; verificação: `git ls-remote origin main` = `2fa689c…` e GitHub API confirma size 72182436 / blob `e98393f4…` = `git hash-object` local.
 
