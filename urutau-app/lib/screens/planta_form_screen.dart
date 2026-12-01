@@ -34,6 +34,7 @@ class _PlantaFormScreenState extends State<PlantaFormScreen> {
   final _especieController = TextEditingController();
   final _alturaController = TextEditingController();
   final _dapController = TextEditingController();
+  final _obsController = TextEditingController(); // v33: observações (opcional)
   final _uuid = const Uuid();
 
   int _categoria = 0;
@@ -108,6 +109,7 @@ class _PlantaFormScreenState extends State<PlantaFormScreen> {
         _dapController.text = p.dapCm.toString();
       }
       _fotoPath = p.fotoEspeciePath;
+      _obsController.text = p.observacoes ?? ''; // v33
       if (p.alturaCm == 0 && p.categoria >= 1 && p.categoria <= 3) {
         _categoriaManual = true;
         _categoriaManualSelecionada = p.categoria;
@@ -124,6 +126,7 @@ class _PlantaFormScreenState extends State<PlantaFormScreen> {
     _especieController.dispose();
     _alturaController.dispose();
     _dapController.dispose();
+    _obsController.dispose(); // v33
     super.dispose();
   }
 
@@ -579,6 +582,25 @@ Semantics(
                     ),
                   ),
                 ),
+              const SizedBox(height: 16),
+              // v33: Observações (opcional) — multilinha, depois da foto
+              Semantics(
+                label: 'Observações da planta',
+                child: TextFormField(
+                  controller: _obsController,
+                  maxLines: 3,
+                  minLines: 2,
+                  textInputAction: TextInputAction.newline,
+                  decoration: InputDecoration(
+                    labelText: 'Observações (opcional)',
+                    hintText: 'Ex: muda de cor nas folhas, ataque de praga...',
+                    prefixIcon: const Icon(Icons.notes),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
               const SizedBox(height: 32),
               Semantics(
                 label: 'Salvar planta',
@@ -701,6 +723,7 @@ Semantics(
 
       // v28 MRV: dono da medição (pitch: "cada medição tem ... dono")
       final autor = context.read<SyncService>().currentUser?.uuid;
+      final obs = _obsController.text.trim();
       final companion = PlantasCompanion(
         uuid: drift.Value(_currentUuid!),
         parcelaUuid: drift.Value(widget.parcelaUuid),
@@ -709,6 +732,7 @@ Semantics(
         dapCm: drift.Value(dap),
         categoria: drift.Value(cat),
         fotoEspeciePath: drift.Value(_fotoPath),
+        observacoes: drift.Value(obs.isEmpty ? null : obs), // v33
         synced: const drift.Value(false),
         updatedAt: drift.Value(DateTime.now()),
         autorUuid: _isEditing
@@ -752,6 +776,7 @@ Semantics(
         dapCm: dap,
         categoria: cat,
         fotoEspeciePath: _fotoPath,
+        observacoes: obs.isEmpty ? null : obs, // v33
         synced: false,
         createdAt: _isEditing && widget.existingPlanta != null
             ? widget.existingPlanta!.createdAt

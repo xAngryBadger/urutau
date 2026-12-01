@@ -12,12 +12,12 @@ import 'image_service.dart';
 
 class BackupService {
   static const String _dbName = 'urutau';
-  // t19 F-3a: tem de ser o MESMO schemaVersion de AppDatabase (database.dart:234,
-  // hoje 32). Se ficar para trás, um backup feito num app real (manifest
-  // v26..v32) é rejeitado com "Atualize o app" num app que JÁ é novo o
+  // t19 F-3a: tem de ser o MESMO schemaVersion de AppDatabase (database.dart,
+  // hoje 33). Se ficar para trás, um backup feito num app real (manifest
+  // v26..v33) é rejeitado com "Atualize o app" num app que JÁ é novo o
   // suficiente — medido no teste 6 antigo. O teste 8 de backup_roundtrip_test
   // trava esta constante ao schema real do AppDatabase.
-  static const int _currentSchemaVersion = 32;
+  static const int _currentSchemaVersion = 33;
 
   /// Expõe a constante para o teste de regressão (F-3a).
   static int get currentSchemaVersion => _currentSchemaVersion;

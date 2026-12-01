@@ -285,14 +285,14 @@ void main() {
 
       expect(counts(dbPath), antes);
 
-      // Reabrir com o drift: onUpgrade 31->32 roda sem erro e sobe a versão.
+      // Reabrir com o drift: onUpgrade 31->33 roda sem erro e sobe a versão.
       final db2 = AppDatabase.forTesting(NativeDatabase(File(dbPath)));
       await db2.customSelect('SELECT 1').get();
       await db2.close();
       final raw = sqlite3.open(dbPath, mode: OpenMode.readOnly);
       final uv = raw.select('PRAGMA user_version').first.values.first;
       raw.dispose();
-      expect(uv, 32, reason: 'depois de reabrir, user_version tem de ser 32');
+      expect(uv, 33, reason: 'depois de reabrir, user_version tem de ser 33');
     });
 
     test('6. F-3a corrigido (t19): manifesto v31 (<= schema real) é aceite', () async {

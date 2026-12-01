@@ -163,12 +163,12 @@ void main() {
       await db.close();
     });
 
-    test('a migracao roda e o banco sai em v32', () async {
+    test('a migracao roda e o banco sai em v33', () async {
       db = AppDatabase.forTesting(executor);
       await db.customSelect('SELECT 1').get(); // forca abertura
       final v = await _count(executor, 'PRAGMA user_version');
-      expect(v, 32,
-          reason: 'schemaVersion tem de ser 32 (v31 + risco_reversao/fonte_fogo em projetos_mrv)');
+      expect(v, 33,
+          reason: 'schemaVersion tem de ser 33 (v32 + plantas.observacoes)');
     });
 
     test('v32: projetos_mrv ganha risco_reversao e fonte_fogo_historico (RT-03)',

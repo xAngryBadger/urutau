@@ -2001,6 +2001,12 @@ class $PlantasTable extends Plantas with TableInfo<$PlantasTable, Planta> {
   late final GeneratedColumn<DateTime> enviadoVerificadoEm =
       GeneratedColumn<DateTime>('enviado_verificado_em', aliasedName, true,
           type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _observacoesMeta =
+      const VerificationMeta('observacoes');
+  @override
+  late final GeneratedColumn<String> observacoes = GeneratedColumn<String>(
+      'observacoes', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -2020,7 +2026,8 @@ class $PlantasTable extends Plantas with TableInfo<$PlantasTable, Planta> {
         autorUuid,
         parcelaServerId,
         arquivoEstado,
-        enviadoVerificadoEm
+        enviadoVerificadoEm,
+        observacoes
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2127,6 +2134,12 @@ class $PlantasTable extends Plantas with TableInfo<$PlantasTable, Planta> {
           enviadoVerificadoEm.isAcceptableOrUnknown(
               data['enviado_verificado_em']!, _enviadoVerificadoEmMeta));
     }
+    if (data.containsKey('observacoes')) {
+      context.handle(
+          _observacoesMeta,
+          observacoes.isAcceptableOrUnknown(
+              data['observacoes']!, _observacoesMeta));
+    }
     return context;
   }
 
@@ -2173,6 +2186,8 @@ class $PlantasTable extends Plantas with TableInfo<$PlantasTable, Planta> {
       enviadoVerificadoEm: attachedDatabase.typeMapping.read(
           DriftSqlType.dateTime,
           data['${effectivePrefix}enviado_verificado_em']),
+      observacoes: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}observacoes']),
     );
   }
 
@@ -2220,6 +2235,9 @@ class Planta extends DataClass implements Insertable<Planta> {
   /// Mesma máquina de estados de FotosParcela.arquivoEstado.
   final String? arquivoEstado;
   final DateTime? enviadoVerificadoEm;
+
+  /// (v33) Observações livres da planta (campo opcional do formulário).
+  final String? observacoes;
   const Planta(
       {required this.id,
       required this.uuid,
@@ -2238,7 +2256,8 @@ class Planta extends DataClass implements Insertable<Planta> {
       this.autorUuid,
       this.parcelaServerId,
       this.arquivoEstado,
-      this.enviadoVerificadoEm});
+      this.enviadoVerificadoEm,
+      this.observacoes});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -2275,6 +2294,9 @@ class Planta extends DataClass implements Insertable<Planta> {
     }
     if (!nullToAbsent || enviadoVerificadoEm != null) {
       map['enviado_verificado_em'] = Variable<DateTime>(enviadoVerificadoEm);
+    }
+    if (!nullToAbsent || observacoes != null) {
+      map['observacoes'] = Variable<String>(observacoes);
     }
     return map;
   }
@@ -2314,6 +2336,9 @@ class Planta extends DataClass implements Insertable<Planta> {
       enviadoVerificadoEm: enviadoVerificadoEm == null && nullToAbsent
           ? const Value.absent()
           : Value(enviadoVerificadoEm),
+      observacoes: observacoes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(observacoes),
     );
   }
 
@@ -2340,6 +2365,7 @@ class Planta extends DataClass implements Insertable<Planta> {
       arquivoEstado: serializer.fromJson<String?>(json['arquivoEstado']),
       enviadoVerificadoEm:
           serializer.fromJson<DateTime?>(json['enviadoVerificadoEm']),
+      observacoes: serializer.fromJson<String?>(json['observacoes']),
     );
   }
   @override
@@ -2364,6 +2390,7 @@ class Planta extends DataClass implements Insertable<Planta> {
       'parcelaServerId': serializer.toJson<String?>(parcelaServerId),
       'arquivoEstado': serializer.toJson<String?>(arquivoEstado),
       'enviadoVerificadoEm': serializer.toJson<DateTime?>(enviadoVerificadoEm),
+      'observacoes': serializer.toJson<String?>(observacoes),
     };
   }
 
@@ -2385,7 +2412,8 @@ class Planta extends DataClass implements Insertable<Planta> {
           Value<String?> autorUuid = const Value.absent(),
           Value<String?> parcelaServerId = const Value.absent(),
           Value<String?> arquivoEstado = const Value.absent(),
-          Value<DateTime?> enviadoVerificadoEm = const Value.absent()}) =>
+          Value<DateTime?> enviadoVerificadoEm = const Value.absent(),
+          Value<String?> observacoes = const Value.absent()}) =>
       Planta(
         id: id ?? this.id,
         uuid: uuid ?? this.uuid,
@@ -2413,6 +2441,7 @@ class Planta extends DataClass implements Insertable<Planta> {
         enviadoVerificadoEm: enviadoVerificadoEm.present
             ? enviadoVerificadoEm.value
             : this.enviadoVerificadoEm,
+        observacoes: observacoes.present ? observacoes.value : this.observacoes,
       );
   Planta copyWithCompanion(PlantasCompanion data) {
     return Planta(
@@ -2446,6 +2475,8 @@ class Planta extends DataClass implements Insertable<Planta> {
       enviadoVerificadoEm: data.enviadoVerificadoEm.present
           ? data.enviadoVerificadoEm.value
           : this.enviadoVerificadoEm,
+      observacoes:
+          data.observacoes.present ? data.observacoes.value : this.observacoes,
     );
   }
 
@@ -2469,7 +2500,8 @@ class Planta extends DataClass implements Insertable<Planta> {
           ..write('autorUuid: $autorUuid, ')
           ..write('parcelaServerId: $parcelaServerId, ')
           ..write('arquivoEstado: $arquivoEstado, ')
-          ..write('enviadoVerificadoEm: $enviadoVerificadoEm')
+          ..write('enviadoVerificadoEm: $enviadoVerificadoEm, ')
+          ..write('observacoes: $observacoes')
           ..write(')'))
         .toString();
   }
@@ -2493,7 +2525,8 @@ class Planta extends DataClass implements Insertable<Planta> {
       autorUuid,
       parcelaServerId,
       arquivoEstado,
-      enviadoVerificadoEm);
+      enviadoVerificadoEm,
+      observacoes);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2515,7 +2548,8 @@ class Planta extends DataClass implements Insertable<Planta> {
           other.autorUuid == this.autorUuid &&
           other.parcelaServerId == this.parcelaServerId &&
           other.arquivoEstado == this.arquivoEstado &&
-          other.enviadoVerificadoEm == this.enviadoVerificadoEm);
+          other.enviadoVerificadoEm == this.enviadoVerificadoEm &&
+          other.observacoes == this.observacoes);
 }
 
 class PlantasCompanion extends UpdateCompanion<Planta> {
@@ -2537,6 +2571,7 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
   final Value<String?> parcelaServerId;
   final Value<String?> arquivoEstado;
   final Value<DateTime?> enviadoVerificadoEm;
+  final Value<String?> observacoes;
   const PlantasCompanion({
     this.id = const Value.absent(),
     this.uuid = const Value.absent(),
@@ -2556,6 +2591,7 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
     this.parcelaServerId = const Value.absent(),
     this.arquivoEstado = const Value.absent(),
     this.enviadoVerificadoEm = const Value.absent(),
+    this.observacoes = const Value.absent(),
   });
   PlantasCompanion.insert({
     this.id = const Value.absent(),
@@ -2576,6 +2612,7 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
     this.parcelaServerId = const Value.absent(),
     this.arquivoEstado = const Value.absent(),
     this.enviadoVerificadoEm = const Value.absent(),
+    this.observacoes = const Value.absent(),
   })  : uuid = Value(uuid),
         parcelaUuid = Value(parcelaUuid),
         especie = Value(especie),
@@ -2600,6 +2637,7 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
     Expression<String>? parcelaServerId,
     Expression<String>? arquivoEstado,
     Expression<DateTime>? enviadoVerificadoEm,
+    Expression<String>? observacoes,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -2621,6 +2659,7 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
       if (arquivoEstado != null) 'arquivo_estado': arquivoEstado,
       if (enviadoVerificadoEm != null)
         'enviado_verificado_em': enviadoVerificadoEm,
+      if (observacoes != null) 'observacoes': observacoes,
     });
   }
 
@@ -2642,7 +2681,8 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
       Value<String?>? autorUuid,
       Value<String?>? parcelaServerId,
       Value<String?>? arquivoEstado,
-      Value<DateTime?>? enviadoVerificadoEm}) {
+      Value<DateTime?>? enviadoVerificadoEm,
+      Value<String?>? observacoes}) {
     return PlantasCompanion(
       id: id ?? this.id,
       uuid: uuid ?? this.uuid,
@@ -2662,6 +2702,7 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
       parcelaServerId: parcelaServerId ?? this.parcelaServerId,
       arquivoEstado: arquivoEstado ?? this.arquivoEstado,
       enviadoVerificadoEm: enviadoVerificadoEm ?? this.enviadoVerificadoEm,
+      observacoes: observacoes ?? this.observacoes,
     );
   }
 
@@ -2723,6 +2764,9 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
       map['enviado_verificado_em'] =
           Variable<DateTime>(enviadoVerificadoEm.value);
     }
+    if (observacoes.present) {
+      map['observacoes'] = Variable<String>(observacoes.value);
+    }
     return map;
   }
 
@@ -2746,7 +2790,8 @@ class PlantasCompanion extends UpdateCompanion<Planta> {
           ..write('autorUuid: $autorUuid, ')
           ..write('parcelaServerId: $parcelaServerId, ')
           ..write('arquivoEstado: $arquivoEstado, ')
-          ..write('enviadoVerificadoEm: $enviadoVerificadoEm')
+          ..write('enviadoVerificadoEm: $enviadoVerificadoEm, ')
+          ..write('observacoes: $observacoes')
           ..write(')'))
         .toString();
   }
@@ -23005,7 +23050,11 @@ class $$UsuariosTableTableManager extends RootTableManager<
             createdAt: createdAt,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$UsuariosTable, Usuario>(table),
+                    BaseReferences<_$AppDatabase, $UsuariosTable, Usuario>(
+                        db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -23099,8 +23148,7 @@ final class $$ParcelasTableReferences
   static MultiTypedResultKey<$PlantasTable, List<Planta>> _plantasRefsTable(
           _$AppDatabase db) =>
       MultiTypedResultKey.fromTable(db.plantas,
-          aliasName:
-              $_aliasNameGenerator(db.parcelas.uuid, db.plantas.parcelaUuid));
+          aliasName: 'parcelas__uuid__plantas__parcela_uuid');
 
   $$PlantasTableProcessedTableManager get plantasRefs {
     final manager = $$PlantasTableTableManager($_db, $_db.plantas).filter(
@@ -23114,8 +23162,7 @@ final class $$ParcelasTableReferences
   static MultiTypedResultKey<$FotosParcelaTable, List<FotosParcelaData>>
       _fotosParcelaRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.fotosParcela,
-              aliasName: $_aliasNameGenerator(
-                  db.parcelas.uuid, db.fotosParcela.parcelaUuid));
+              aliasName: 'parcelas__uuid__fotos_parcela__parcela_uuid');
 
   $$FotosParcelaTableProcessedTableManager get fotosParcelaRefs {
     final manager = $$FotosParcelaTableTableManager($_db, $_db.fotosParcela)
@@ -23702,8 +23749,10 @@ class $$ParcelasTableTableManager extends RootTableManager<
             periodoUuid: periodoUuid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) =>
-                  (e.readTable(table), $$ParcelasTableReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$ParcelasTable, Parcela>(table),
+                    $$ParcelasTableReferences(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: (
               {plantasRefs = false, fotosParcelaRefs = false}) {
@@ -23717,29 +23766,28 @@ class $$ParcelasTableTableManager extends RootTableManager<
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (plantasRefs)
-                    await $_getPrefetchedData<Parcela, $ParcelasTable, Planta>(
+                    await $_getPrefetchedDataByColumns<Parcela, $ParcelasTable,
+                            Planta, $PlantasTable>(
                         currentTable: table,
                         referencedTable:
                             $$ParcelasTableReferences._plantasRefsTable(db),
                         managerFromTypedResult: (p0) =>
                             $$ParcelasTableReferences(db, table, p0)
                                 .plantasRefs,
-                        referencedItemsForCurrentItem:
-                            (item, referencedItems) => referencedItems
-                                .where((e) => e.parcelaUuid == item.uuid),
+                        currentColumn: 'uuid',
+                        referencedColumn: 'parcela_uuid',
                         typedResults: items),
                   if (fotosParcelaRefs)
-                    await $_getPrefetchedData<Parcela, $ParcelasTable,
-                            FotosParcelaData>(
+                    await $_getPrefetchedDataByColumns<Parcela, $ParcelasTable,
+                            FotosParcelaData, $FotosParcelaTable>(
                         currentTable: table,
                         referencedTable: $$ParcelasTableReferences
                             ._fotosParcelaRefsTable(db),
                         managerFromTypedResult: (p0) =>
                             $$ParcelasTableReferences(db, table, p0)
                                 .fotosParcelaRefs,
-                        referencedItemsForCurrentItem:
-                            (item, referencedItems) => referencedItems
-                                .where((e) => e.parcelaUuid == item.uuid),
+                        currentColumn: 'uuid',
+                        referencedColumn: 'parcela_uuid',
                         typedResults: items)
                 ];
               },
@@ -23779,6 +23827,7 @@ typedef $$PlantasTableCreateCompanionBuilder = PlantasCompanion Function({
   Value<String?> parcelaServerId,
   Value<String?> arquivoEstado,
   Value<DateTime?> enviadoVerificadoEm,
+  Value<String?> observacoes,
 });
 typedef $$PlantasTableUpdateCompanionBuilder = PlantasCompanion Function({
   Value<int> id,
@@ -23799,6 +23848,7 @@ typedef $$PlantasTableUpdateCompanionBuilder = PlantasCompanion Function({
   Value<String?> parcelaServerId,
   Value<String?> arquivoEstado,
   Value<DateTime?> enviadoVerificadoEm,
+  Value<String?> observacoes,
 });
 
 final class $$PlantasTableReferences
@@ -23806,8 +23856,7 @@ final class $$PlantasTableReferences
   $$PlantasTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $ParcelasTable _parcelaUuidTable(_$AppDatabase db) =>
-      db.parcelas.createAlias(
-          $_aliasNameGenerator(db.plantas.parcelaUuid, db.parcelas.uuid));
+      db.parcelas.createAlias('plantas__parcela_uuid__parcelas__uuid');
 
   $$ParcelasTableProcessedTableManager get parcelaUuid {
     final $_column = $_itemColumn<String>('parcela_uuid')!;
@@ -23884,6 +23933,9 @@ class $$PlantasTableFilterComposer
   ColumnFilters<DateTime> get enviadoVerificadoEm => $composableBuilder(
       column: $table.enviadoVerificadoEm,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get observacoes => $composableBuilder(
+      column: $table.observacoes, builder: (column) => ColumnFilters(column));
 
   $$ParcelasTableFilterComposer get parcelaUuid {
     final $$ParcelasTableFilterComposer composer = $composerBuilder(
@@ -23971,6 +24023,9 @@ class $$PlantasTableOrderingComposer
       column: $table.enviadoVerificadoEm,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get observacoes => $composableBuilder(
+      column: $table.observacoes, builder: (column) => ColumnOrderings(column));
+
   $$ParcelasTableOrderingComposer get parcelaUuid {
     final $$ParcelasTableOrderingComposer composer = $composerBuilder(
         composer: this,
@@ -24052,6 +24107,9 @@ class $$PlantasTableAnnotationComposer
   GeneratedColumn<DateTime> get enviadoVerificadoEm => $composableBuilder(
       column: $table.enviadoVerificadoEm, builder: (column) => column);
 
+  GeneratedColumn<String> get observacoes => $composableBuilder(
+      column: $table.observacoes, builder: (column) => column);
+
   $$ParcelasTableAnnotationComposer get parcelaUuid {
     final $$ParcelasTableAnnotationComposer composer = $composerBuilder(
         composer: this,
@@ -24114,6 +24172,7 @@ class $$PlantasTableTableManager extends RootTableManager<
             Value<String?> parcelaServerId = const Value.absent(),
             Value<String?> arquivoEstado = const Value.absent(),
             Value<DateTime?> enviadoVerificadoEm = const Value.absent(),
+            Value<String?> observacoes = const Value.absent(),
           }) =>
               PlantasCompanion(
             id: id,
@@ -24134,6 +24193,7 @@ class $$PlantasTableTableManager extends RootTableManager<
             parcelaServerId: parcelaServerId,
             arquivoEstado: arquivoEstado,
             enviadoVerificadoEm: enviadoVerificadoEm,
+            observacoes: observacoes,
           ),
           createCompanionCallback: ({
             Value<int> id = const Value.absent(),
@@ -24154,6 +24214,7 @@ class $$PlantasTableTableManager extends RootTableManager<
             Value<String?> parcelaServerId = const Value.absent(),
             Value<String?> arquivoEstado = const Value.absent(),
             Value<DateTime?> enviadoVerificadoEm = const Value.absent(),
+            Value<String?> observacoes = const Value.absent(),
           }) =>
               PlantasCompanion.insert(
             id: id,
@@ -24174,10 +24235,13 @@ class $$PlantasTableTableManager extends RootTableManager<
             parcelaServerId: parcelaServerId,
             arquivoEstado: arquivoEstado,
             enviadoVerificadoEm: enviadoVerificadoEm,
+            observacoes: observacoes,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) =>
-                  (e.readTable(table), $$PlantasTableReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$PlantasTable, Planta>(table),
+                    $$PlantasTableReferences(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: ({parcelaUuid = false}) {
             return PrefetchHooks(
@@ -24267,8 +24331,7 @@ final class $$FotosParcelaTableReferences extends BaseReferences<_$AppDatabase,
   $$FotosParcelaTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $ParcelasTable _parcelaUuidTable(_$AppDatabase db) =>
-      db.parcelas.createAlias(
-          $_aliasNameGenerator(db.fotosParcela.parcelaUuid, db.parcelas.uuid));
+      db.parcelas.createAlias('fotos_parcela__parcela_uuid__parcelas__uuid');
 
   $$ParcelasTableProcessedTableManager get parcelaUuid {
     final $_column = $_itemColumn<String>('parcela_uuid')!;
@@ -24569,7 +24632,7 @@ class $$FotosParcelaTableTableManager extends RootTableManager<
           ),
           withReferenceMapper: (p0) => p0
               .map((e) => (
-                    e.readTable(table),
+                    e.readTable<$FotosParcelaTable, FotosParcelaData>(table),
                     $$FotosParcelaTableReferences(db, table, e)
                   ))
               .toList(),
@@ -24825,7 +24888,11 @@ class $$AuditLogTableTableManager extends RootTableManager<
             newValue: newValue,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$AuditLogTable, AuditLogData>(table),
+                    BaseReferences<_$AppDatabase, $AuditLogTable, AuditLogData>(
+                        db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -25275,7 +25342,11 @@ class $$ProjetosMrvTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$ProjetosMrvTable, ProjetosMrvData>(table),
+                    BaseReferences<_$AppDatabase, $ProjetosMrvTable,
+                        ProjetosMrvData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -25545,7 +25616,12 @@ class $$PeriodosMonitoramentoTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$PeriodosMonitoramentoTable,
+                        PeriodosMonitoramentoData>(table),
+                    BaseReferences<_$AppDatabase, $PeriodosMonitoramentoTable,
+                        PeriodosMonitoramentoData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -25823,7 +25899,11 @@ class $$CampanhasTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$CampanhasTable, Campanha>(table),
+                    BaseReferences<_$AppDatabase, $CampanhasTable, Campanha>(
+                        db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -26184,7 +26264,12 @@ class $$DesenhoAmostralTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$DesenhoAmostralTable, DesenhoAmostralData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $DesenhoAmostralTable,
+                        DesenhoAmostralData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -26546,7 +26631,12 @@ class $$ProtocolosMedicaoTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$ProtocolosMedicaoTable, ProtocolosMedicaoData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $ProtocolosMedicaoTable,
+                        ProtocolosMedicaoData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -26929,7 +27019,12 @@ class $$AmostrasParcelaTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$AmostrasParcelaTable, AmostrasParcelaData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $AmostrasParcelaTable,
+                        AmostrasParcelaData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -27234,7 +27329,11 @@ class $$IndividuosTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$IndividuosTable, Individuo>(table),
+                    BaseReferences<_$AppDatabase, $IndividuosTable, Individuo>(
+                        db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -27595,7 +27694,12 @@ class $$MedicoesIndividuoTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$MedicoesIndividuoTable, MedicoesIndividuoData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $MedicoesIndividuoTable,
+                        MedicoesIndividuoData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -27925,7 +28029,11 @@ class $$PlantacaoUtsTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$PlantacaoUtsTable, PlantacaoUt>(table),
+                    BaseReferences<_$AppDatabase, $PlantacaoUtsTable,
+                        PlantacaoUt>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -28169,7 +28277,12 @@ class $$MedicoesPlantacaoTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$MedicoesPlantacaoTable, MedicoesPlantacaoData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $MedicoesPlantacaoTable,
+                        MedicoesPlantacaoData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -28575,7 +28688,12 @@ class $$RestauracaoProjetosTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$RestauracaoProjetosTable, RestauracaoProjeto>(
+                        table),
+                    BaseReferences<_$AppDatabase, $RestauracaoProjetosTable,
+                        RestauracaoProjeto>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -28845,7 +28963,11 @@ class $$RestauracaoUtsTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$RestauracaoUtsTable, RestauracaoUt>(table),
+                    BaseReferences<_$AppDatabase, $RestauracaoUtsTable,
+                        RestauracaoUt>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -29261,7 +29383,12 @@ class $$MedicoesRestauracaoTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$MedicoesRestauracaoTable,
+                        MedicoesRestauracaoData>(table),
+                    BaseReferences<_$AppDatabase, $MedicoesRestauracaoTable,
+                        MedicoesRestauracaoData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -29502,7 +29629,12 @@ class $$CoberturasAmostraTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$CoberturasAmostraTable, CoberturasAmostraData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $CoberturasAmostraTable,
+                        CoberturasAmostraData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -29976,7 +30108,11 @@ class $$AtivosBrutosTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$AtivosBrutosTable, AtivosBruto>(table),
+                    BaseReferences<_$AppDatabase, $AtivosBrutosTable,
+                        AtivosBruto>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -30242,7 +30378,11 @@ class $$DispositivosTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$DispositivosTable, Dispositivo>(table),
+                    BaseReferences<_$AppDatabase, $DispositivosTable,
+                        Dispositivo>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -30550,7 +30690,12 @@ class $$TrilhaAuditoriaTableTableManager extends RootTableManager<
             createdAt: createdAt,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$TrilhaAuditoriaTable, TrilhaAuditoriaData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $TrilhaAuditoriaTable,
+                        TrilhaAuditoriaData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -30896,7 +31041,12 @@ class $$EspeciesCatalogoTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$EspeciesCatalogoTable, EspeciesCatalogoData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $EspeciesCatalogoTable,
+                        EspeciesCatalogoData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -31303,7 +31453,12 @@ class $$EquacoesAlometricasTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$EquacoesAlometricasTable, EquacoesAlometrica>(
+                        table),
+                    BaseReferences<_$AppDatabase, $EquacoesAlometricasTable,
+                        EquacoesAlometrica>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -31742,7 +31897,11 @@ class $$CalculosMrvTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$CalculosMrvTable, CalculosMrvData>(table),
+                    BaseReferences<_$AppDatabase, $CalculosMrvTable,
+                        CalculosMrvData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -32070,7 +32229,12 @@ class $$ResultadosAmostraTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$ResultadosAmostraTable, ResultadosAmostraData>(
+                        table),
+                    BaseReferences<_$AppDatabase, $ResultadosAmostraTable,
+                        ResultadosAmostraData>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -32239,7 +32403,11 @@ class $$PapeisTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$PapeisTable, Papei>(table),
+                    BaseReferences<_$AppDatabase, $PapeisTable, Papei>(
+                        db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -32424,7 +32592,11 @@ class $$UsuarioPapeisTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$UsuarioPapeisTable, UsuarioPapei>(table),
+                    BaseReferences<_$AppDatabase, $UsuarioPapeisTable,
+                        UsuarioPapei>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -32717,7 +32889,11 @@ class $$IncidentesTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$IncidentesTable, Incidente>(table),
+                    BaseReferences<_$AppDatabase, $IncidentesTable, Incidente>(
+                        db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -32958,7 +33134,12 @@ class $$VerificacoesInternasTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$VerificacoesInternasTable,
+                        VerificacoesInterna>(table),
+                    BaseReferences<_$AppDatabase, $VerificacoesInternasTable,
+                        VerificacoesInterna>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -33181,7 +33362,11 @@ class $$CompetenciasTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$CompetenciasTable, Competencia>(table),
+                    BaseReferences<_$AppDatabase, $CompetenciasTable,
+                        Competencia>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));

@@ -1754,6 +1754,8 @@ class SyncService extends ChangeNotifier {
         }
         // o dono da medição vem do servidor (`autor` no corpo do push)
         final autorServidor = plantaRec.getStringValue('autor');
+        // v33: observações (texto opcional; vazio no servidor vira null local)
+        final obsServidor = plantaRec.getStringValue('observacoes');
 
         if (existing == null) {
           await _db.insertPlanta(PlantasCompanion(
@@ -1763,6 +1765,7 @@ class SyncService extends ChangeNotifier {
             alturaCm: Value(plantaRec.getDoubleValue('altura_cm') ?? 0.0),
             dapCm: Value(plantaRec.getDoubleValue('dap_cm') ?? 0.0),
             categoria: Value(plantaRec.getIntValue('categoria') ?? 1),
+            observacoes: Value(obsServidor.isEmpty ? null : obsServidor),
             synced: const Value(true),
             createdAt: Value(createdAt),
             updatedAt: Value(createdAt),
@@ -1784,6 +1787,7 @@ class SyncService extends ChangeNotifier {
             alturaCm: Value(plantaRec.getDoubleValue('altura_cm') ?? 0.0),
             dapCm: Value(plantaRec.getDoubleValue('dap_cm') ?? 0.0),
             categoria: Value(plantaRec.getIntValue('categoria') ?? 1),
+            observacoes: Value(obsServidor.isEmpty ? null : obsServidor),
             synced: const Value(true),
             updatedAt: Value(createdAt),
             serverPlantaId: Value(plantaRec.id),
@@ -2794,6 +2798,8 @@ class SyncService extends ChangeNotifier {
           'updated_at': planta.updatedAt.toIso8601String(),
           // v28 MRV: dono da medição (pitch: cada medição tem dono)
           'autor': planta.autorUuid,
+          // v33: observações livres da planta (opcional)
+          'observacoes': planta.observacoes ?? '',
         };
 
         // Pré-calcula caminho da foto para criar MultipartFile fresco a cada retry

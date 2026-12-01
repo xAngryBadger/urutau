@@ -144,6 +144,9 @@ class Plantas extends Table {
       text().nullable().withDefault(const Constant('capturado'))();
   DateTimeColumn get enviadoVerificadoEm => dateTime().nullable()();
   // <<< t16: fim
+
+  /// (v33) Observações livres da planta (campo opcional do formulário).
+  TextColumn get observacoes => text().nullable()();
 }
 
 class FotosParcela extends Table {
@@ -231,7 +234,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 32; // v31 + RT-03: projetos_mrv.risco_reversao/fonte_fogo_historico
+  int get schemaVersion => 33; // v32 + v33: plantas.observacoes (campo opcional do form)
 
   @override
   MigrationStrategy get migration {
@@ -469,6 +472,17 @@ class AppDatabase extends _$AppDatabase {
         }
         if (!nomes.contains('fonte_fogo_historico')) {
           await m.addColumn(projetosMrv, projetosMrv.fonteFogoHistorico);
+        }
+      }
+      // v33 — campo Observações (opcional) na planta. Em instalacao nova a
+      // coluna ja nasce no DDL; so adiciona se faltar (idempotente).
+      if (from < 33) {
+        final colsPl = await m.database
+            .customSelect('PRAGMA table_info(plantas)')
+            .get();
+        final nomesPl = colsPl.map((r) => r.data['name'] as String).toSet();
+        if (!nomesPl.contains('observacoes')) {
+          await m.addColumn(plantas, plantas.observacoes);
         }
       }
       // <<< t9 patch: fim
